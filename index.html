@@ -1,0 +1,223 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Registro de asistencia</title>
+<style>
+  :root { --azul: #1f5c99; --texto: #1a1a1a; --borde: #c4cad3; --ok: #0a7d2c; --mal: #c62828; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color: var(--texto); background: #fff; }
+  header { background: var(--azul); color: #fff; padding: 18px 16px; }
+  header h1 { margin: 0; font-size: 22px; font-weight: 600; max-width: 480px; margin-left: auto; margin-right: auto; }
+  main { max-width: 480px; margin: 0 auto; padding: 8px 16px 40px; }
+  label { display: block; margin: 20px 0 6px; font-weight: 600; font-size: 17px; }
+  input[type=text], select { width: 100%; padding: 13px 12px; font-size: 18px; border: 1.5px solid var(--borde); border-radius: 6px; background: #fff; color: var(--texto); }
+  input:focus-visible, select:focus-visible, button:focus-visible, a:focus-visible { outline: 3px solid #7fb2e5; outline-offset: 2px; }
+  .chk { display: flex; align-items: center; gap: 10px; font-weight: 400; font-size: 18px; margin: 4px 0; padding: 8px 4px; }
+  .chk input { width: 22px; height: 22px; flex: none; }
+  #nombre { margin-top: 10px; font-size: 20px; min-height: 30px; font-weight: 600; }
+  .ok { color: var(--ok); }
+  .mal { color: var(--mal); }
+  button { width: 100%; padding: 15px; font-size: 19px; font-weight: 600; margin-top: 26px; border: 0; border-radius: 6px; background: var(--azul); color: #fff; cursor: pointer; }
+  button:disabled { opacity: .6; cursor: default; }
+  #mensaje { margin-top: 18px; font-size: 20px; text-align: center; font-weight: 600; min-height: 28px; }
+  #barraInst { text-align: right; font-size: 16px; min-height: 26px; margin-top: 12px; }
+  #barraInst a { color: var(--azul); }
+  #msgInst { margin-top: 8px; font-size: 17px; }
+  .version { color: #8a919c; font-size: 12px; text-align: center; margin-top: 28px; }
+</style>
+</head>
+<body>
+<header><h1>Registro de asistencia</h1></header>
+<main>
+  <div id="barraInst"></div>
+  <div id="cajaInst" style="display:none">
+    <label for="claveInst">Clave de instructor</label>
+    <input id="claveInst" type="text" inputmode="numeric" autocomplete="off">
+    <button onclick="entrarInst()">Entrar como instructor</button>
+    <div id="msgInst"></div>
+  </div>
+
+  <label for="clave">Clave (número de empleado)</label>
+  <input id="clave" type="text" inputmode="numeric" autocomplete="off">
+  <div id="nombre" aria-live="polite"></div>
+
+  <div id="bloqueManual" style="display:none">
+    <label for="manual">Tu clave no está en la lista. Escribe tu nombre completo</label>
+    <input id="manual" type="text" autocomplete="off">
+  </div>
+
+  <label>Instructor(es)</label>
+  <div id="instructores">Cargando...</div>
+
+  <label for="unidad">Número de unidad</label>
+  <input id="unidad" type="text" autocomplete="off">
+
+  <label for="etapa">Etapa en curso</label>
+  <select id="etapa"><option value="">Elige una opción</option></select>
+
+  <button id="enviar" onclick="enviar()">Registrar asistencia</button>
+  <div id="mensaje" aria-live="polite"></div>
+  <p class="version">v3</p>
+</main>
+
+<script>
+const API = 'https://script.google.com/macros/s/AKfycbx3JIxWnS92N4zkb5r7Ym-E_Kn22L03HdJOlRLzzo1jPqmLMK72U7qxCePmGFHFWmA/exec';
+
+const $ = id => document.getElementById(id);
+const leer = k => { try { return localStorage.getItem(k) || ''; } catch (e) { return ''; } };
+const guardar = (k, v) => { try { localStorage.setItem(k, v); } catch (e) {} };
+const quitar = k => { try { localStorage.removeItem(k); } catch (e) {} };
+
+let timer, noEncontrada = false;
+let claveInst = '', nombreInst = '', hoy = '';
+
+let dispositivo = leer('dev');
+if (!dispositivo) {
+  dispositivo = (window.crypto && crypto.randomUUID) ? crypto.randomUUID()
+    : String(Math.random()).slice(2) + Date.now();
+  guardar('dev', dispositivo);
+}
+
+async function llamar(fn, params) {
+  const u = new URL(API);
+  u.searchParams.set('fn', fn);
+  u.searchParams.set('t', Date.now());
+  Object.keys(params || {}).forEach(k => u.searchParams.set(k, params[k]));
+  const r = await fetch(u.toString());
+  return r.json();
+}
+
+async function enviarApi(datos) {
+  const r = await fetch(API, {
+    method: 'POST',
+    headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+    body: JSON.stringify(datos)
+  });
+  return r.json();
+}
+
+function msg(t, cls) { $('mensaje').textContent = t; $('mensaje').className = cls; }
+
+function pintarBarra() {
+  const b = $('barraInst'); b.textContent = '';
+  const a = document.createElement('a'); a.href = '#';
+  if (claveInst) {
+    b.append('Modo instructor: ' + nombreInst + ' ');
+    a.textContent = '(salir)';
+    a.onclick = () => { quitar('inst'); claveInst = ''; nombreInst = ''; pintarBarra(); return false; };
+  } else {
+    a.textContent = 'Soy instructor';
+    a.onclick = () => { $('cajaInst').style.display = 'block'; return false; };
+  }
+  b.append(a);
+}
+
+function marcarInst() {
+  document.querySelectorAll('#instructores input').forEach(i => {
+    if (nombreInst && i.value === nombreInst) i.checked = true;
+  });
+}
+
+function entrarInst() {
+  const c = $('claveInst').value.trim();
+  if (!c) return;
+  llamar('instructor', { clave: c }).then(r => {
+    if (!r.ok) {
+      $('msgInst').textContent = 'Clave de instructor no válida';
+      $('msgInst').className = 'mal';
+      return;
+    }
+    claveInst = c; nombreInst = r.nombre;
+    guardar('inst', JSON.stringify({ c: c, n: r.nombre, f: hoy }));
+    $('cajaInst').style.display = 'none'; $('claveInst').value = ''; $('msgInst').textContent = '';
+    pintarBarra(); marcarInst();
+  }).catch(() => {
+    $('msgInst').textContent = 'No se pudo verificar. Intenta de nuevo.';
+    $('msgInst').className = 'mal';
+  });
+}
+
+pintarBarra();
+
+llamar('datos').then(d => {
+  hoy = d.hoy;
+  $('instructores').textContent = '';
+  d.instructores.forEach(n => {
+    const l = document.createElement('label'); l.className = 'chk';
+    const c = document.createElement('input'); c.type = 'checkbox'; c.value = n;
+    l.append(c, ' ' + n);
+    $('instructores').append(l);
+  });
+  d.etapas.forEach(e => {
+    const o = document.createElement('option'); o.textContent = e; o.value = e;
+    $('etapa').append(o);
+  });
+  try {
+    const g = JSON.parse(leer('inst') || 'null');
+    if (g && g.f === hoy) { claveInst = g.c; nombreInst = g.n; } else { quitar('inst'); }
+  } catch (e) {}
+  pintarBarra(); marcarInst();
+}).catch(() => {
+  $('instructores').textContent = 'No se pudo cargar la lista. Recarga la página.';
+});
+
+$('clave').addEventListener('input', () => {
+  clearTimeout(timer);
+  const c = $('clave').value.trim();
+  $('nombre').textContent = ''; $('nombre').className = '';
+  $('bloqueManual').style.display = 'none';
+  noEncontrada = false;
+  if (!c) return;
+  timer = setTimeout(() => {
+    llamar('clave', { clave: c }).then(r => {
+      if ($('clave').value.trim() !== c) return;
+      if (r && r.nombre) {
+        $('nombre').textContent = '✓ ' + r.nombre;
+        $('nombre').className = 'ok';
+      } else {
+        $('nombre').textContent = 'Clave no encontrada';
+        $('nombre').className = 'mal';
+        $('bloqueManual').style.display = 'block';
+        noEncontrada = true;
+      }
+    }).catch(() => {});
+  }, 500);
+});
+
+function enviar() {
+  const clave = $('clave').value.trim();
+  const unidad = $('unidad').value.trim();
+  const etapa = $('etapa').value;
+  const nombreManual = $('manual').value.trim();
+  const instructores = [...document.querySelectorAll('#instructores input:checked')].map(i => i.value);
+
+  if (!clave || !unidad || !etapa || !instructores.length) {
+    msg('Completa todos los campos', 'mal'); return;
+  }
+  if (noEncontrada && !nombreManual) {
+    msg('Escribe tu nombre completo', 'mal'); return;
+  }
+
+  $('enviar').disabled = true;
+  enviarApi({
+    clave: clave, unidad: unidad, etapa: etapa, instructores: instructores,
+    nombreManual: nombreManual, claveInstructor: claveInst, dispositivo: dispositivo
+  }).then(r => {
+    $('enviar').disabled = false;
+    if (!r.ok) { msg(r.mensaje || 'No se pudo registrar', 'mal'); return; }
+    if (r.pendiente) msg('Tu clave no estaba en la lista. Quedó anotado para revisión: ' + r.nombre, 'mal');
+    else if (r.repetido) msg(r.nombre + ' ya estaba registrado hoy', 'mal');
+    else msg('✓ Registrado: ' + r.nombre, 'ok');
+    $('clave').value = ''; $('manual').value = ''; $('unidad').value = '';
+    $('nombre').textContent = ''; $('bloqueManual').style.display = 'none';
+    noEncontrada = false;
+  }).catch(() => {
+    $('enviar').disabled = false;
+    msg('Error de conexión. Revisa tu internet e intenta de nuevo.', 'mal');
+  });
+}
+</script>
+</body>
+</html>
