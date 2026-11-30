@@ -58,23 +58,43 @@
   <button id="enviar" onclick="enviar()">Registrar asistencia</button>
   <div id="mensaje"></div>
 </div>
-<p style="color:#999;font-size:12px;text-align:center;margin-top:24px">v3</p>
+<p style="color:#999;font-size:12px;text-align:center;margin-top:24px">v3.1</p>
 
 <script>
-const API = 'https://script.google.com/macros/s/AKfycbx3JIxWnS92N4zkb5r7Ym-E_Kn22L03HdJOlRLzzo1jPqmLMK72U7qxCePmGFHFWmA/exec';
+const API = 'https://script.google.com/macros/s/AKfycbx3JIxWnS92N4zkb5r7Ym-E_Kn22L03HdJOlRLzzo1jPqmLMK72U7qxCePmGFHFWmA/exec'.trim();
 
 const $ = id => document.getElementById(id);
-const leer = k => { try { return localStorage.getItem(k) || ''; } catch (e) { return ''; } };
-const guardar = (k, v) => { try { localStorage.setItem(k, v); } catch (e) {} };
-const quitar = k => { try { localStorage.removeItem(k); } catch (e) {} };
+const mem = {};
+const leer = k => {
+  try { return localStorage.getItem(k) || mem[k] || ''; } catch (e) { return mem[k] || ''; }
+};
+const guardar = (k, v) => {
+  mem[k] = v;
+  try { localStorage.setItem(k, v); } catch (e) {}
+};
+const quitar = k => {
+  delete mem[k];
+  try { localStorage.removeItem(k); } catch (e) {}
+};
 
 async function api(fn, params) {
   const q = new URLSearchParams(Object.assign({ fn: fn }, params || {}));
-  const r = await fetch(API + '?' + q.toString());
+  const r = await fetch(API + '?' + q.toString(), {
+    method: 'GET',
+    redirect: 'follow'
+  });
+  if (!r.ok) throw new Error('HTTP ' + r.status);
   return r.json();
 }
+
 async function enviarDatos(datos) {
-  const r = await fetch(API, { method: 'POST', body: JSON.stringify(datos) });
+  const r = await fetch(API, {
+    method: 'POST',
+    redirect: 'follow',
+    headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+    body: JSON.stringify(datos)
+  });
+  if (!r.ok) throw new Error('HTTP ' + r.status);
   return r.json();
 }
 
@@ -171,7 +191,9 @@ api('datos').then(d => {
     if (g && g.f === hoy) { claveInst = g.c; nombreInst = g.n; } else { quitar('inst'); }
   } catch (e) {}
   pintarBarra(); marcarInst(); tick();
-}).catch(() => { $('instructores').textContent = 'Error al cargar. Recarga la página.'; });
+}).catch(() => {
+  $('instructores').innerHTML = 'No se pudieron cargar los datos. <button type="button" onclick="location.reload()" style="width:auto;padding:6px 12px;font-size:15px;margin-top:8px">Reintentar</button>';
+});
 
 $('clave').addEventListener('input', () => {
   clearTimeout(timer);
@@ -227,14 +249,12 @@ function enviar() {
     else if (r.repetido) { t = '⚠️ ' + r.nombre + ' ya estaba registrado hoy'; cls = 'mal'; }
     else { t = '✓ Registrado: ' + r.nombre; }
 
-    // El aspirante termina aquí: el pase ya se usó
     if (!claveInst) {
       finalizado = true;
       cerrar(t + '. Ya puedes cerrar esta página.', false);
       return;
     }
 
-    // El instructor sigue registrando a más personas
     msg(t, cls);
     $('clave').value = ''; $('manual').value = ''; $('unidad').value = '';
     $('nombre').textContent = ''; $('bloqueManual').style.display = 'none';
@@ -244,3 +264,5 @@ function enviar() {
 </script>
 </body>
 </html>
+
+Ajuste fetch y localStorage para moviles
