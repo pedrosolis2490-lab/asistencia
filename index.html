@@ -21,7 +21,9 @@
 </style>
 </head>
 <body>
+
 <h2>Registro de asistencia</h2>
+
 <div id="barraInst"></div>
 <div id="cajaInst" style="display:none">
   <label>Clave de instructor</label>
@@ -58,54 +60,97 @@
   <button id="enviar" onclick="enviar()">Registrar asistencia</button>
   <div id="mensaje"></div>
 </div>
-<p style="color:#999;font-size:12px;text-align:center;margin-top:24px">v3.1</p>
+<p style="color:#999;font-size:12px;text-align:center;margin-top:24px">v3.3</p>
 
 <script>
-const API = 'https://script.google.com/macros/s/AKfycbx3JIxWnS92N4zkb5r7Ym-E_Kn22L03HdJOlRLzzo1jPqmLMK72U7qxCePmGFHFWmA/exec'.trim();
+// Código escrito en JavaScript básico (compatible con teléfonos y navegadores viejos)
+var API = 'https://script.google.com/macros/s/AKfycbx3JIxWnS92N4zkb5r7Ym-E_Kn22L03HdJOlRLzzo1jPqmLMK72U7qxCePmGFHFWmA/exec';
 
-const $ = id => document.getElementById(id);
-const mem = {};
-const leer = k => {
+function $(id) { return document.getElementById(id); }
+
+var mem = {};
+function leer(k) {
   try { return localStorage.getItem(k) || mem[k] || ''; } catch (e) { return mem[k] || ''; }
-};
-const guardar = (k, v) => {
+}
+function guardar(k, v) {
   mem[k] = v;
   try { localStorage.setItem(k, v); } catch (e) {}
-};
-const quitar = k => {
+}
+function quitar(k) {
   delete mem[k];
   try { localStorage.removeItem(k); } catch (e) {}
-};
-
-async function api(fn, params) {
-  const q = new URLSearchParams(Object.assign({ fn: fn }, params || {}));
-  const r = await fetch(API + '?' + q.toString(), {
-    method: 'GET',
-    redirect: 'follow'
-  });
-  if (!r.ok) throw new Error('HTTP ' + r.status);
-  return r.json();
 }
 
-async function enviarDatos(datos) {
-  const r = await fetch(API, {
-    method: 'POST',
-    redirect: 'follow',
-    headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-    body: JSON.stringify(datos)
-  });
-  if (!r.ok) throw new Error('HTTP ' + r.status);
-  return r.json();
+function armarQuery(obj) {
+  var p = [];
+  for (var k in obj) {
+    if (obj.hasOwnProperty(k)) {
+      p.push(encodeURIComponent(k) + '=' + encodeURIComponent(obj[k]));
+    }
+  }
+  return p.join('&');
 }
 
-let timer, noEncontrada = false;
-let claveInst = '', nombreInst = '', hoy = '';
-let pase = '', limite = 0, vencido = false, finalizado = false;
+// Petición con XMLHttpRequest (funciona en todos los navegadores)
+function pedir(metodo, url, cuerpo, intentos, ok, fallo) {
+  var terminado = false;
+  var xhr = new XMLHttpRequest();
 
-let dispositivo = leer('dev');
+  function fallar(motivo) {
+    if (terminado) return;
+    terminado = true;
+    if (intentos > 0) {
+      setTimeout(function () { pedir(metodo, url, cuerpo, intentos - 1, ok, fallo); }, 1000);
+    } else {
+      fallo(motivo);
+    }
+  }
+
+  try {
+    xhr.open(metodo, url, true);
+    if (metodo === 'POST') {
+      xhr.setRequestHeader('Content-Type', 'text/plain;charset=utf-8');
+    }
+    xhr.timeout = 20000;
+    xhr.onreadystatechange = function () {
+      if (xhr.readyState !== 4 || terminado) return;
+      if (xhr.status >= 200 && xhr.status < 300) {
+        var j;
+        try { j = JSON.parse(xhr.responseText); } catch (e) { fallar('respuesta no válida'); return; }
+        terminado = true;
+        ok(j);
+      } else {
+        fallar('HTTP ' + xhr.status);
+      }
+    };
+    xhr.ontimeout = function () { fallar('tiempo agotado'); };
+    xhr.onerror = function () { fallar('error de red'); };
+    xhr.send(cuerpo);
+  } catch (e) {
+    fallar(String(e));
+  }
+}
+
+// Consultas (GET): se reintenta 2 veces si fallan
+function api(fn, params, ok, fallo) {
+  var q = { fn: fn };
+  if (params) { for (var k in params) { if (params.hasOwnProperty(k)) q[k] = params[k]; } }
+  pedir('GET', API + '?' + armarQuery(q), null, 2, ok, fallo);
+}
+
+// Envío del registro (POST): sin reintento automático para no duplicar
+function enviarDatos(datos, ok, fallo) {
+  pedir('POST', API, JSON.stringify(datos), 0, ok, fallo);
+}
+
+var timer, noEncontrada = false;
+var claveInst = '', nombreInst = '', hoy = '';
+var pase = '', limite = 0, vencido = false, finalizado = false;
+
+var dispositivo = leer('dev');
 if (!dispositivo) {
-  dispositivo = (window.crypto && crypto.randomUUID) ? crypto.randomUUID()
-    : String(Math.random()).slice(2) + Date.now();
+  dispositivo = (window.crypto && window.crypto.randomUUID) ? window.crypto.randomUUID()
+    : String(Math.random()).slice(2) + String(new Date().getTime());
   guardar('dev', dispositivo);
 }
 
@@ -127,83 +172,109 @@ function tick() {
     return;
   }
   if (finalizado || !limite) return;
-  const s = Math.round((limite - Date.now()) / 1000);
+  var s = Math.round((limite - new Date().getTime()) / 1000);
   if (s <= 0) {
     vencido = true;
     cerrar('Este formulario expiró. Escanea el QR de nuevo.', true);
     return;
   }
-  $('contador').textContent = 'Esta página vence en ' + Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0');
+  var m = Math.floor(s / 60);
+  var r = s % 60;
+  $('contador').textContent = 'Esta página vence en ' + m + ':' + (r < 10 ? '0' : '') + r;
 }
 setInterval(tick, 1000);
 
 function pintarBarra() {
-  const b = $('barraInst'); b.textContent = '';
-  const a = document.createElement('a'); a.href = '#';
+  var b = $('barraInst');
+  b.textContent = '';
+  var a = document.createElement('a');
+  a.href = '#';
   if (claveInst) {
-    b.append('Modo instructor: ' + nombreInst + ' ');
+    b.appendChild(document.createTextNode('Modo instructor: ' + nombreInst + ' '));
     a.textContent = '(salir)';
-    a.onclick = () => { quitar('inst'); claveInst = ''; nombreInst = ''; pintarBarra(); tick(); return false; };
+    a.onclick = function () {
+      quitar('inst'); claveInst = ''; nombreInst = '';
+      pintarBarra(); tick();
+      return false;
+    };
   } else {
     a.textContent = 'Soy instructor';
-    a.onclick = () => { $('cajaInst').style.display = 'block'; return false; };
+    a.onclick = function () { $('cajaInst').style.display = 'block'; return false; };
   }
-  b.append(a);
+  b.appendChild(a);
 }
 
 function marcarInst() {
-  document.querySelectorAll('#instructores input').forEach(i => {
-    if (nombreInst && i.value === nombreInst) i.checked = true;
-  });
+  var lista = document.querySelectorAll('#instructores input');
+  for (var i = 0; i < lista.length; i++) {
+    if (nombreInst && lista[i].value === nombreInst) lista[i].checked = true;
+  }
 }
 
 function entrarInst() {
-  const c = $('claveInst').value.trim();
+  var c = $('claveInst').value.trim();
   if (!c) return;
-  api('instructor', { clave: c }).then(r => {
-    if (!r.ok) { $('msgInst').textContent = 'Clave de instructor no válida'; $('msgInst').className = 'mal'; return; }
+  api('instructor', { clave: c }, function (r) {
+    if (!r || !r.ok) {
+      $('msgInst').textContent = 'Clave de instructor no válida';
+      $('msgInst').className = 'mal';
+      return;
+    }
     claveInst = c; nombreInst = r.nombre;
     guardar('inst', JSON.stringify({ c: c, n: r.nombre, f: hoy }));
-    $('cajaInst').style.display = 'none'; $('claveInst').value = ''; $('msgInst').textContent = '';
+    $('cajaInst').style.display = 'none';
+    $('claveInst').value = '';
+    $('msgInst').textContent = '';
     pintarBarra(); marcarInst(); tick();
-  }).catch(() => { $('msgInst').textContent = 'Error, intenta de nuevo'; $('msgInst').className = 'mal'; });
+  }, function () {
+    $('msgInst').textContent = 'Error, intenta de nuevo';
+    $('msgInst').className = 'mal';
+  });
 }
 
 pintarBarra();
 
-api('datos').then(d => {
+api('datos', null, function (d) {
   hoy = d.hoy;
   pase = d.pase || '';
-  limite = Date.now() + (d.segundos || 600) * 1000;
+  limite = new Date().getTime() + (d.segundos || 600) * 1000;
   $('instructores').textContent = '';
-  d.instructores.forEach(n => {
-    const l = document.createElement('label'); l.className = 'chk';
-    const c = document.createElement('input'); c.type = 'checkbox'; c.value = n;
-    l.append(c, ' ' + n);
-    $('instructores').append(l);
-  });
-  d.etapas.forEach(e => {
-    const o = document.createElement('option'); o.textContent = e; o.value = e;
-    $('etapa').append(o);
-  });
+  for (var i = 0; i < d.instructores.length; i++) {
+    var n = d.instructores[i];
+    var l = document.createElement('label');
+    l.className = 'chk';
+    var c = document.createElement('input');
+    c.type = 'checkbox';
+    c.value = n;
+    l.appendChild(c);
+    l.appendChild(document.createTextNode(' ' + n));
+    $('instructores').appendChild(l);
+  }
+  for (var j = 0; j < d.etapas.length; j++) {
+    var o = document.createElement('option');
+    o.textContent = d.etapas[j];
+    o.value = d.etapas[j];
+    $('etapa').appendChild(o);
+  }
   try {
-    const g = JSON.parse(leer('inst') || 'null');
+    var g = JSON.parse(leer('inst') || 'null');
     if (g && g.f === hoy) { claveInst = g.c; nombreInst = g.n; } else { quitar('inst'); }
   } catch (e) {}
   pintarBarra(); marcarInst(); tick();
-}).catch(() => {
-  $('instructores').innerHTML = 'No se pudieron cargar los datos. <button type="button" onclick="location.reload()" style="width:auto;padding:6px 12px;font-size:15px;margin-top:8px">Reintentar</button>';
+}, function (motivo) {
+  $('instructores').innerHTML = 'No se pudieron cargar los datos (' + motivo + '). <button type="button" onclick="location.reload()" style="width:auto;padding:6px 12px;font-size:15px;margin-top:8px">Reintentar</button>';
 });
 
-$('clave').addEventListener('input', () => {
+function buscarClave() {
   clearTimeout(timer);
-  const c = $('clave').value.trim();
-  $('nombre').textContent = ''; $('nombre').className = '';
+  var c = $('clave').value.trim();
+  $('nombre').textContent = '';
+  $('nombre').className = '';
   $('bloqueManual').style.display = 'none';
   noEncontrada = false;
   if (!c) return;
-  timer = setTimeout(() => {
-    api('clave', { clave: c }).then(r => {
+  timer = setTimeout(function () {
+    api('clave', { clave: c }, function (r) {
       if ($('clave').value.trim() !== c) return;
       if (r) {
         $('nombre').textContent = '✓ ' + r.nombre;
@@ -214,18 +285,23 @@ $('clave').addEventListener('input', () => {
         $('bloqueManual').style.display = 'block';
         noEncontrada = true;
       }
-    }).catch(() => {});
+    }, function () {});
   }, 400);
-});
+}
+$('clave').addEventListener('input', buscarClave);
 
 function msg(t, cls) { $('mensaje').textContent = t; $('mensaje').className = cls; }
 
 function enviar() {
-  const clave = $('clave').value.trim();
-  const unidad = $('unidad').value.trim();
-  const etapa = $('etapa').value;
-  const nombreManual = $('manual').value.trim();
-  const instructores = [...document.querySelectorAll('#instructores input:checked')].map(i => i.value);
+  var clave = $('clave').value.trim();
+  var unidad = $('unidad').value.trim();
+  var etapa = $('etapa').value;
+  var nombreManual = $('manual').value.trim();
+  var instructores = [];
+  var marcados = document.querySelectorAll('#instructores input');
+  for (var i = 0; i < marcados.length; i++) {
+    if (marcados[i].checked) instructores.push(marcados[i].value);
+  }
 
   if (!clave || !unidad || !etapa || !instructores.length) {
     msg('Completa todos los campos', 'mal'); return;
@@ -239,12 +315,12 @@ function enviar() {
     clave: clave, unidad: unidad, etapa: etapa, instructores: instructores,
     nombreManual: nombreManual, claveInstructor: claveInst,
     dispositivo: dispositivo, pase: pase
-  }).then(r => {
+  }, function (r) {
     $('enviar').disabled = false;
     if (r.expirado) { vencido = true; cerrar(r.mensaje, true); return; }
     if (!r.ok) { msg(r.mensaje, 'mal'); return; }
 
-    let t, cls = 'ok';
+    var t, cls = 'ok';
     if (r.pendiente) { t = '⚠️ Tu clave no estaba en la lista. Quedó anotado para revisión: ' + r.nombre; cls = 'mal'; }
     else if (r.repetido) { t = '⚠️ ' + r.nombre + ' ya estaba registrado hoy'; cls = 'mal'; }
     else { t = '✓ Registrado: ' + r.nombre; }
@@ -259,10 +335,11 @@ function enviar() {
     $('clave').value = ''; $('manual').value = ''; $('unidad').value = '';
     $('nombre').textContent = ''; $('bloqueManual').style.display = 'none';
     noEncontrada = false;
-  }).catch(() => { $('enviar').disabled = false; msg('Error, intenta de nuevo', 'mal'); });
+  }, function () {
+    $('enviar').disabled = false;
+    msg('Error, intenta de nuevo', 'mal');
+  });
 }
 </script>
 </body>
 </html>
-
-Ajuste fetch y localStorage para moviles
